@@ -1,0 +1,1188 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+  <title>Vantage Atlantic · Operations Control</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:opsz@14..32&family=JetBrains+Mono&display=swap" rel="stylesheet">
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      background: #080c18;
+      overflow: hidden;
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      color: #e2e8f0;
+    }
+    .page-container {
+      display: grid;
+      grid-template-columns: 1fr clamp(400px, 35vw, 750px);
+      width: 100vw;
+      height: 100vh;
+      height: 100dvh;
+      overflow: hidden;
+    }
+    #globe-container {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #080c18;
+    }
+    #globe-container canvas { position: absolute; top: 0; left: 0; z-index: 1; }
+
+    /* ---------- Dashboard ---------- */
+    #dashboard {
+      height: 100%;
+      background: rgba(15, 22, 35, 0.95);
+      backdrop-filter: blur(12px);
+      border-left: 2px solid #38bdf8;
+      box-shadow: -4px 0 16px rgba(0,0,0,0.35);
+      z-index: 10;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    #dash-header {
+      padding: 16px 20px 12px;
+      border-bottom: 1px solid #1a3a5c;
+      flex-shrink: 0;
+    }
+    .title-row { display: flex; justify-content: space-between; align-items: center; }
+    .dash-title {
+      font-family: 'JetBrains Mono', monospace;
+      font-weight: 600; font-size: 1.25rem;
+      letter-spacing: 1.5px; text-transform: uppercase; color: #94a3b8;
+    }
+    .dash-time { font-family: 'JetBrains Mono', monospace; color: #38bdf8; font-size: 1rem; }
+    .alert-banner {
+      margin-top: 10px; padding: 7px 12px; border-radius: 3px;
+      font-family: 'JetBrains Mono', monospace; font-size: 1rem;
+    }
+    .alert-banner.ok   { background: rgba(34,197,94,0.12);  border-left: 3px solid #22c55e; color: #86efac; }
+    .alert-banner.warn { background: rgba(239,68,68,0.12);  border-left: 3px solid #ef4444; color: #fca5a5; }
+    .alert-banner.info { background: rgba(56,189,248,0.12); border-left: 3px solid #38bdf8; color: #7dd3fc; }
+    .progress-dots { display: flex; gap: 6px; margin-top: 10px; }
+    .progress-dot  { width: 8px; height: 8px; border-radius: 50%; background: #1a3a5c; transition: background 0.3s; }
+    .progress-dot.active   { background: #38bdf8; }
+    .progress-dot.complete { background: #22c55e; }
+
+    #dash-body { flex: 1; overflow-y: auto; padding: 16px 20px; }
+    #dash-body::-webkit-scrollbar { width: 4px; }
+    #dash-body::-webkit-scrollbar-thumb { background: #316dad; border-radius: 2px; }
+
+    #dash-footer {
+      padding: 14px 20px; border-top: 1px solid #1a3a5c;
+      flex-shrink: 0; display: flex; flex-direction: column; gap: 8px;
+    }
+
+    /* ---------- Zoom controls ---------- */
+    #controls {
+      position: fixed; top: 16px; left: 16px; z-index: 20;
+      display: flex; flex-direction: column; gap: 6px;
+    }
+    #controls button {
+      width: 32px; height: 32px;
+      background: rgba(255,255,255,0.07); border: 1px solid rgba(255,255,255,0.18);
+      color: #fff; font-size: 18px; cursor: pointer; border-radius: 3px;
+      transition: background 0.15s;
+    }
+    #controls button:hover { background: rgba(255,255,255,0.15); }
+
+    /* ---------- Flight data block ---------- */
+    .flight-data-block {
+      font-family: 'JetBrains Mono', monospace; font-size: 1rem;
+      background: rgba(0,0,0,0.25); border: 1px solid #1a3a5c;
+      border-radius: 4px; padding: 12px; margin-bottom: 14px; line-height: 1.75;
+    }
+    .field { display: grid; grid-template-columns: 120px 1fr; gap: 4px; }
+    .lbl { color: #64748b; }
+    .val { color: #e2e8f0; }
+    .val.red   { color: #fca5a5; }
+    .val.amber { color: #fcd34d; }
+
+    .body-text   { font-size: 1.15rem; line-height: 1.6; color: #cbd5e1; margin-bottom: 12px; }
+    .question-text { font-size: 1.15rem; font-weight: 600; color: #e2e8f0; margin-bottom: 12px; }
+
+    /* ---------- Option cards ---------- */
+    .options-list { display: flex; flex-direction: column; gap: 7px; margin-bottom: 14px; }
+    .option-card {
+      background: rgba(255,255,255,0.03); border: 1px solid #1e3a55;
+      border-radius: 5px; padding: 11px 14px; cursor: pointer;
+      transition: border-color 0.18s, background 0.18s;
+    }
+    .option-card:hover:not(.locked) { border-color: #38bdf8; background: rgba(56,189,248,0.06); }
+    .option-card.previewed { border-color: #38bdf8; background: rgba(56,189,248,0.07); }
+    .option-card.selected  { border-color: #22c55e; background: rgba(34,197,94,0.07); }
+    .option-card.locked    { cursor: default; }
+    .option-label {
+      font-family: 'JetBrains Mono', monospace; font-size: 1.15rem;
+      font-weight: 600; color: #e2e8f0;
+    }
+    .option-card.selected .option-label { color: #86efac; }
+    .option-hint { font-size: 0.74rem; color: #64748b; margin-top: 3px; font-family: 'JetBrains Mono', monospace; }
+    .option-card.selected .option-hint  { color: #4ade80; }
+
+    /* ---------- Feedback ---------- */
+    .feedback-block {
+      border-radius: 4px; padding: 12px 14px; margin-bottom: 14px;
+      font-size: 1.15rem; line-height: 1.6;
+    }
+    .feedback-block.pts2 { border-left: 4px solid #22c55e; background: rgba(34,197,94,0.07); }
+    .feedback-block.pts1 { border-left: 4px solid #f59e0b; background: rgba(245,158,11,0.07); }
+    .feedback-block.pts0 { border-left: 4px solid #ef4444; background: rgba(239,68,68,0.07); }
+    .fb-head { font-family: 'JetBrains Mono', monospace; font-weight: 600; font-size: 0.8rem; margin-bottom: 6px; }
+    .feedback-block.pts2 .fb-head { color: #86efac; }
+    .feedback-block.pts1 .fb-head { color: #fcd34d; }
+    .feedback-block.pts0 .fb-head { color: #fca5a5; }
+    .fb-body { color: #94a3b8; }
+
+    /* ---------- Debrief ---------- */
+    .debrief-row {
+      display: grid; grid-template-columns: 72px 1fr 58px;
+      align-items: start; gap: 10px;
+      padding: 10px 0; border-bottom: 1px solid #1a3a5c;
+      font-size: 1.15rem;
+    }
+    .debrief-row:last-child { border-bottom: none; }
+    .debrief-flight { font-family: 'JetBrains Mono', monospace; color: #38bdf8; font-weight: 600; }
+    .debrief-decision { color: #94a3b8; line-height: 1.5; }
+    .debrief-pts { font-family: 'JetBrains Mono', monospace; font-weight: 700; text-align: right; }
+    .debrief-pts.pts2 { color: #22c55e; }
+    .debrief-pts.pts1 { color: #f59e0b; }
+    .debrief-pts.pts0 { color: #ef4444; }
+    .score-total { font-family: 'JetBrains Mono', monospace; font-size: 1.5rem; font-weight: 700; color: #38bdf8; margin: 14px 0 6px; }
+    .score-tier  { font-size: 1rem; color: #cbd5e1; line-height: 1.6; margin-bottom: 16px; }
+
+    /* ---------- Buttons ---------- */
+    .btn {
+      background: rgba(56,189,248,0.1); border: 1px solid #38bdf8;
+      color: #38bdf8; font-family: 'JetBrains Mono', monospace;
+      font-weight: 500; font-size: 1rem; padding: 10px 20px;
+      border-radius: 4px; cursor: pointer; transition: all 0.18s;
+      text-transform: uppercase; letter-spacing: 1px; width: 100%;
+    }
+    .btn:hover:not(:disabled) { background: #38bdf8; color: #080c18; box-shadow: 0 0 16px rgba(56,189,248,0.25); }
+    .btn:disabled { opacity: 0.32; cursor: not-allowed; border-color: #1a3a5c; color: #64748b; background: transparent; }
+    .btn-ghost { background: transparent; border-color: #1a3a5c; color: #64748b; }
+    .btn-ghost:hover:not(:disabled) { background: rgba(100,116,139,0.12); color: #94a3b8; border-color: #64748b; box-shadow: none; }
+
+    /* ---------- Popup ---------- */
+    #airport-popup {
+      position: absolute; top: 7.5%; left: 7.5%;
+      /* transform: translate(-50%, -50%); */
+      width: clamp(370px, 26vw, 550px);
+      background: rgba(8,14,28,0.98); backdrop-filter: blur(10px);
+      border: 1px solid #38bdf8; border-radius: 6px;
+      box-shadow: 0 8px 28px rgba(0,0,0,0.75);
+      z-index: 50; font-family: 'JetBrains Mono', monospace;
+    }
+    .popup-header {
+      display: flex; justify-content: space-between; align-items: center;
+      padding: 11px 14px; border-bottom: 1px solid #1a3a5c;
+      cursor: move; user-select: none;
+    }
+    .popup-title { font-weight: 600; color: #38bdf8; font-size: 1rem; letter-spacing: 0.5px; }
+    .popup-header button {
+      background: none; border: none; color: #64748b;
+      font-size: 16px; cursor: pointer; width: 22px; height: 22px;
+      display: inline-flex; align-items: center; justify-content: center;
+      margin-left: 6px; border-radius: 2px; transition: color 0.15s;
+    }
+    .popup-header button:hover { color: #e2e8f0; background: rgba(255,255,255,0.08); }
+    .popup-body { padding: 14px; font-size: 1rem; line-height: 1.7; }
+    .popup-body.collapsed { display: none; }
+    .popup-row { display: grid; grid-template-columns: 130px 1fr; gap: 6px; margin-bottom: 7px; }
+    .popup-lbl { color: #64748b; }
+    .popup-val { color: #e2e8f0; }
+    .popup-footer { padding: 12px 14px; border-top: 1px solid #1a3a5c; }
+
+    /* ---------- Loading ---------- */
+    #loading-overlay {
+      position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+      background: #080c18; z-index: 1000;
+      display: flex; flex-direction: column; justify-content: center; align-items: center;
+      color: #38bdf8; font-family: 'JetBrains Mono', monospace;
+      transition: opacity 0.8s ease;
+    }
+    .loading-airline  { font-size: 1.1rem; letter-spacing: 4px; margin-bottom: 8px; }
+    .loading-subtitle { font-size: 0.8rem; color: #64748b; margin-bottom: 24px; letter-spacing: 2px; }
+    .spinner {
+      width: 36px; height: 36px;
+      border: 2px solid rgba(56,189,248,0.2); border-top-color: #38bdf8;
+      border-radius: 50%; animation: spin 1s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .hidden { display: none !important; }
+
+    .instruction-list { list-style: none; margin: 12px 0; }
+    .instruction-list li {
+      margin-bottom: 9px; display: flex; align-items: flex-start;
+      gap: 10px; color: #94a3b8; font-size: 1rem; line-height: 1.4;
+    }
+    .instruction-list .ic { color: #38bdf8; font-weight: bold; width: 20px; flex-shrink: 0; }
+
+    @media (max-width: 680px) {
+      .page-container { grid-template-columns: 1fr; grid-template-rows: 1fr auto; }
+      #dashboard { border-left: none; border-top: 2px solid #38bdf8; max-height: 42vh; }
+    }
+  </style>
+</head>
+<body>
+
+<div id="loading-overlay">
+  <div class="loading-airline">VANTAGE ATLANTIC AIRWAYS</div>
+  <div class="loading-subtitle">OPERATIONS CONTROL INITIALIZING</div>
+  <div class="spinner"></div>
+</div>
+
+<div id="controls">
+  <button id="zoom-in">+</button>
+  <button id="zoom-out">−</button>
+</div>
+
+<div class="page-container">
+  <div id="globe-container"></div>
+
+  <div id="airport-popup" class="hidden">
+    <div class="popup-header" id="popup-drag-handle">
+      <span class="popup-title" id="popup-title">AIRPORT INFO</span>
+      <div>
+        <button id="popup-minimize" title="Collapse">−</button>
+        <button id="popup-close" title="Close">×</button>
+      </div>
+    </div>
+    <div id="popup-body" class="popup-body"></div>
+    <div class="popup-footer">
+      <button class="btn" id="popup-select-btn">SELECT THIS OPTION →</button>
+    </div>
+  </div>
+
+  <div id="dashboard">
+    <div id="dash-header"></div>
+    <div id="dash-body"></div>
+    <div id="dash-footer"></div>
+  </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/globe.gl@2.31.0/dist/globe.gl.min.js"></script>
+<script>
+(function () {
+  "use strict";
+
+  /* =====================================================================
+     1. STATIC DATA
+  ===================================================================== */
+
+  const AIRPORTS = {
+    LHR:{lat:51.47,lng:-0.454,name:"London Heathrow"},
+    CDG:{lat:49.01,lng:2.548,name:"Paris Charles de Gaulle"},
+    AMS:{lat:52.31,lng:4.768,name:"Amsterdam Schiphol"},
+    FRA:{lat:50.04,lng:8.562,name:"Frankfurt"},
+    MAD:{lat:40.50,lng:-3.568,name:"Madrid Barajas"},
+    FCO:{lat:41.80,lng:12.239,name:"Rome Fiumicino"},
+    DUB:{lat:53.43,lng:-6.250,name:"Dublin"},
+    ZRH:{lat:47.46,lng:8.556,name:"Zurich"},
+    VIE:{lat:48.11,lng:16.571,name:"Vienna"},
+    CPH:{lat:55.62,lng:12.656,name:"Copenhagen"},
+    ARN:{lat:59.65,lng:17.919,name:"Stockholm Arlanda"},
+    HEL:{lat:60.32,lng:24.950,name:"Helsinki"},
+    LIS:{lat:38.77,lng:-9.134,name:"Lisbon"},
+    ATH:{lat:37.94,lng:23.945,name:"Athens"},
+    IST:{lat:41.28,lng:28.752,name:"Istanbul"},
+    JFK:{lat:40.64,lng:-73.778,name:"New York JFK"},
+    BOS:{lat:42.37,lng:-71.010,name:"Boston Logan"},
+    IAD:{lat:38.95,lng:-77.457,name:"Washington Dulles"},
+    ORD:{lat:41.97,lng:-87.907,name:"Chicago O'Hare"},
+    ATL:{lat:33.64,lng:-84.428,name:"Atlanta"},
+    MIA:{lat:25.80,lng:-80.287,name:"Miami"},
+    LAX:{lat:33.94,lng:-118.409,name:"Los Angeles"},
+    SFO:{lat:37.62,lng:-122.379,name:"San Francisco"},
+    YYZ:{lat:43.68,lng:-79.625,name:"Toronto Pearson"},
+    DXB:{lat:25.25,lng:55.366,name:"Dubai"},
+    DOH:{lat:25.27,lng:51.608,name:"Doha"},
+    DEL:{lat:28.56,lng:77.100,name:"Delhi"},
+    SIN:{lat:1.364,lng:103.992,name:"Singapore Changi"},
+    HKG:{lat:22.31,lng:113.919,name:"Hong Kong"},
+    NRT:{lat:35.77,lng:140.393,name:"Tokyo Narita"},
+    ICN:{lat:37.46,lng:126.441,name:"Seoul Incheon"},
+    SYD:{lat:-33.94,lng:151.175,name:"Sydney"},
+    JNB:{lat:-26.14,lng:28.241,name:"Johannesburg"},
+    GRU:{lat:-23.44,lng:-46.473,name:"São Paulo Guarulhos"},
+    LGW:{lat:51.15,lng:-0.182,name:"London Gatwick"},
+    MAN:{lat:53.35,lng:-2.275,name:"Manchester"},
+    BHX:{lat:52.45,lng:-1.748,name:"Birmingham"},
+    GLA:{lat:55.87,lng:-4.433,name:"Glasgow"},
+    HND: { lat: 35.549, lng: 139.780, name: "Tokyo Haneda" },
+    KIX: { lat: 34.435, lng: 135.244, name: "Osaka Kansai" },
+    NGO: { lat: 34.858, lng: 136.805, name: "Nagoya Chubu" }
+  };
+
+  // Ring color palette — each ring datum carries its own colorStops
+  const RING_COLORS = {
+    red:   ['rgba(239,68,68,0.9)',   'rgba(239,68,68,0)'],
+    amber: ['rgba(245,158,11,0.9)',  'rgba(245,158,11,0)'],
+    blue:  ['rgba(56,189,248,0.9)',  'rgba(56,189,248,0)'],
+    green: ['rgba(34,197,94,0.9)',   'rgba(34,197,94,0)'],
+    white: ['rgba(255,255,255,0.9)', 'rgba(255,255,255,0)']
+  };
+
+  const NETWORK_ROUTES = [
+    ...['CDG','AMS','FRA','MAD','FCO','DUB','ZRH','VIE','CPH','ARN','HEL','LIS','ATH','IST'].map(c=>({from:'LHR',to:c})),
+    ...['JFK','BOS','IAD','ORD','ATL','MIA','LAX','SFO','YYZ'].map(c=>({from:'LHR',to:c})),
+    ...['DXB','DOH','DEL','SIN','HKG','NRT','ICN'].map(c=>({from:'LHR',to:c})),
+    ...['SYD','JNB','GRU'].map(c=>({from:'LHR',to:c})),
+    ...['LGW','MAN','BHX','GLA'].map(c=>({from:'LHR',to:c})),
+    {from:'JFK',to:'LAX'},{from:'JFK',to:'MIA'},{from:'LAX',to:'SYD'},
+    {from:'SFO',to:'HKG'},{from:'SFO',to:'NRT'},{from:'DXB',to:'SYD'},
+    {from:'CDG',to:'JFK'},{from:'FRA',to:'JFK'}
+  ];
+
+  /* -----------------------------------------------------------------
+     OPTION DETAIL CARDS
+     Shown in popup. No summaries in option cards themselves — all
+     operational info lives here so learners must open each popup.
+  ----------------------------------------------------------------- */
+  const OPTION_DETAILS = {
+    // Scenario 1 — airport diverts
+    LGW:{
+      title:'LGW — London Gatwick',
+      rows:[
+        {lbl:'Distance to LHR', val:'28 mi south'},
+        {lbl:'Runway',          val:'Single runway — B787-9 capable'},
+        {lbl:'Ground Ops',      val:'No permanent Vantage operation. Third-party handling required on short notice.'},
+        {lbl:'Pax Impact',      val:'~1 hr coach transfer to LHR. EU261 hotel/meal without pre-arranged contracts.'},
+        {lbl:'Slot status',     val:'Available — no pre-coordination required'}
+      ]
+    },
+    MAN:{
+      title:'MAN — Manchester',
+      rows:[
+        {lbl:'Distance to LHR', val:'163 mi north'},
+        {lbl:'Runway',          val:'Dual runways — full widebody handling'},
+        {lbl:'Ground Ops',      val:'Vantage primary UK alternate hub. Full ops: engineering, handling, crew base.'},
+        {lbl:'Pax Impact',      val:'Rail to London 3.5–4 hrs. Hotel contracts pre-activated for LHR disruptions.'},
+        {lbl:'Slot status',     val:'Pre-designated — standard divert coordination in place'}
+      ]
+    },
+    DUB:{
+      title:'DUB — Dublin',
+      rows:[
+        {lbl:'Distance to LHR', val:'280 mi (+90 min flight time vs UK options)'},
+        {lbl:'Runway',          val:'B787-9 capable'},
+        {lbl:'Ground Ops',      val:'Vantage codeshare presence only. No dedicated Vantage ground crew.'},
+        {lbl:'Pax Impact',      val:'International border. EU261 repatriation significantly more complex.'},
+        {lbl:'Fuel impact',     val:'Additional fuel burn. Must verify contingency reserves remain adequate.'}
+      ]
+    },
+    // Scenario 2 — operational responses
+    VT887_HOLD:{
+      title:'OPTION A — Continue Taxiway Hold',
+      rows:[
+        {lbl:'Aircraft position', val:'Juliet taxiway — active movement area'},
+        {lbl:'FDP status',        val:'Clock running from pushback 14:22 GMT'},
+        {lbl:'FDP remaining',     val:'~6h 45m at time of decision (est.)'},
+        {lbl:'Pax welfare',       val:'156 pax seated on aircraft. No catering access in taxiway.'},
+        {lbl:'EU261 status',      val:'Meal vouchers should already be offered at this delay length.'},
+        {lbl:'Risk',              val:'If LHR does not open early, crew approaches duty limit on taxiway with no flight operated.'}
+      ]
+    },
+    VT887_GATE:{
+      title:'OPTION B — Return to Gate, Seek Relief Crew',
+      rows:[
+        {lbl:'Immediate action',  val:'Return to stand. Deplane 156 passengers to terminal.'},
+        {lbl:'Crew action',       val:'Release current crew before FDP becomes critical.'},
+        {lbl:'Relief crew',       val:'LHR crew base — relief crew contactable for evening departure window.'},
+        {lbl:'Pax welfare',       val:'Terminal access. EU261 meal vouchers issued. Comfort and info access restored.'},
+        {lbl:'Recovery option',   val:'If LHR reopens by ~21:00, same-day FCO departure is viable with fresh crew.'},
+        {lbl:'EASA FTL note',     val:'Returning to gate stops the FDP clock. Preserves regulatory compliance.'}
+      ]
+    },
+    VT887_CANCEL:{
+      title:'OPTION C — Return to Gate, Cancel VT 887',
+      rows:[
+        {lbl:'Immediate action',  val:'Return to stand. Cancel flight. Deplane 156 passengers.'},
+        {lbl:'Crew action',       val:'Crew fully released. No further duty today.'},
+        {lbl:'EU261 obligation',  val:'Overnight hotel + meals for 156 pax. Full rebooking on next service.'},
+        {lbl:'Next LHR-FCO',      val:'Tomorrow 08:15 GMT — minimum 17h delay for affected passengers.'},
+        {lbl:'Cost implication',  val:'Hotel, meal, and compensation obligations for all 156 passengers.'},
+        {lbl:'Recovery note',     val:'No same-day FCO service possible once cancellation is processed.'}
+      ]
+    },
+    // Scenario 3 — transatlantic constraints
+    HND: {
+      title: 'HND — Tokyo Haneda',
+      rows: [
+        { lbl: 'Distance to NRT',  val: '56 mi south-west of Narita — within Tokyo metro area' },
+        { lbl: 'Runway',           val: 'Four runways — B787-9 capable, full widebody handling' },
+        { lbl: 'Ground Ops',       val: 'Vantage Atlantic codeshare partner (ANA) has full ground handling presence at HND. Unplanned arrivals accommodated on prior notice.' },
+        { lbl: 'Pax Impact',       val: 'Haneda is served by Tokyo Metro and monorail — passengers reach central Tokyo in under 30 min. Significantly closer to most Tokyo destinations than NRT.' },
+        { lbl: 'Curfew',           val: 'No curfew restriction. International terminal operational 24 hours.' }
+      ]
+    },
+    KIX: {
+      title: 'KIX — Osaka Kansai',
+      rows: [
+        { lbl: 'Distance to NRT',  val: '310 mi south-west — Osaka metropolitan area' },
+        { lbl: 'Runway',           val: 'Dual runways — B787-9 capable' },
+        { lbl: 'Ground Ops',       val: 'Limited Vantage presence. Third-party handling available at KIX but not pre-arranged for unplanned diversions.' },
+        { lbl: 'Pax Impact',       val: 'Passengers bound for Tokyo face an additional 2.5 hr Shinkansen journey or a domestic connecting flight. Significant additional hardship after a 12-hour sector.' },
+        { lbl: 'Curfew',           val: 'No curfew restriction. Viable for late-night arrivals.' }
+      ]
+    },
+    NGO: {
+      title: 'NGO — Nagoya Chubu',
+      rows: [
+        { lbl: 'Distance to NRT',  val: '210 mi south-west — Aichi Prefecture' },
+        { lbl: 'Runway',           val: 'Single primary runway — B787-9 capable but limited slot capacity for unplanned widebody diversions at night' },
+        { lbl: 'Ground Ops',       val: 'No Vantage presence. No pre-arranged handling agreements. International widebody support depends on available third parties at arrival time.' },
+        { lbl: 'Pax Impact',       val: 'Passengers bound for Tokyo face a 90-min Shinkansen journey. Airport is smaller and has fewer onward connection options at late-night arrival times.' },
+        { lbl: 'Curfew',           val: 'Soft noise restrictions after 23:00 local. Limited ground support staffing overnight.' }
+      ]
+    }
+  };
+
+  /* -----------------------------------------------------------------
+     SCENARIO DEFINITIONS
+     options: label only — all detail in OPTION_DETAILS via popup.
+     optionKeys: maps option id to key in OPTION_DETAILS.
+     initialGlobeConfig: the globe state loaded when this scenario starts.
+  ----------------------------------------------------------------- */
+  const SCENARIOS = [
+    {
+      flightId: 'VT 412',
+      title: 'VT 412 — DIVERT REQUIRED — TRANSATLANTIC INBOUND',
+      fields: [
+        {lbl:'FLIGHT',      val:'VT 412'},
+        {lbl:'ROUTE',       val:'BOS → LHR'},
+        {lbl:'AIRCRAFT',    val:'B787-9 Dreamliner'},
+        {lbl:'PASSENGERS',  val:'214  (24J / 36W / 154Y)'},
+        {lbl:'STATUS',      val:'Airborne — 2h 20m from LHR'},
+        {lbl:'FUEL STATE',  val:'Normal reserve — divert viable'},
+        {lbl:'CREW DUTY',   val:'Within limits'},
+        {lbl:'LHR STATUS',  val:'CLOSED — CAT III fog restriction', cls:'red'}
+      ],
+      situation: 'VT 412 cannot hold sufficiently to await LHR reopening. A divert is required. Open each option\'s detail card to review operational suitability, then select your recommended divert destination.',
+      question: 'Select the most appropriate divert airport for VT 412.',
+      promptRotate: true,
+      optionKeys: { A:'LGW', B:'MAN', C:'DUB' },
+      options: [
+        {id:'A', label:'A — LGW (London Gatwick)'},
+        {id:'B', label:'B — MAN (Manchester)'},
+        {id:'C', label:'C — DUB (Dublin)'}
+      ],
+      initialGlobeConfig: {
+        arcs: [{from:'BOS', to:'LHR', colorKey:'amber'}],
+        visiblePoints: ['BOS','LGW','MAN','DUB'],
+        rings: [
+          {code:'BOS', colorKey:'amber'}
+        ],
+        pov: {lat:47, lng:-32, altitude:2.1}
+      },
+      scoring: {
+        A:{points:1, label:'Divert to LGW',
+           shortFeedback:'Proximity-focused, but misses the ground ops gap at Gatwick.',
+           longFeedback:'LGW is geographically the closest option, which makes it intuitively appealing. However, Vantage has no standing ground operation at Gatwick. Contracting third-party handling for an unplanned 214-pax widebody arrival on short notice introduces significant risk: slower baggage handling, potential engineering gaps, and EU261 compliance exposure without pre-arranged hotel contracts. Proximity alone does not make an airport operationally suitable for a widebody disruption divert.'},
+        B:{points:2, label:'Divert to MAN',
+           shortFeedback:'Correct — the designated alternate, fully pre-positioned for this scenario.',
+           longFeedback:'Manchester is Vantage Atlantic\'s designated LHR alternate for disruption events. Pre-positioned ground crew, engineering cover, and pre-arranged hotel contracts mean the operation can absorb a B787-9 divert with minimal improvisation. EU261 obligations are manageable with existing contracts. The additional distance over LGW is fully justified by the infrastructure advantage. This is the textbook call for a BOS–LHR widebody divert.'},
+        C:{points:0, label:'Divert to DUB',
+           shortFeedback:'Incorrect — adds flight time and cross-border complications when UK alternates are available.',
+           longFeedback:'Routing a BOS–LHR flight to Dublin when two UK alternates are available is operationally unjustifiable. DUB adds approximately 90 minutes of additional flight time, places 214 passengers in a foreign country without a Vantage ground operation, and creates substantially more complex EU261 repatriation obligations across an international border. Dublin is a last-resort option when all UK alternates are closed or at capacity — not a first choice.'}
+      }
+    },
+
+    {
+      flightId: 'VT 887',
+      title: 'VT 887 — TAXIWAY HOLD — CREW DUTY ASSESSMENT',
+      fields: [
+        {lbl:'FLIGHT',      val:'VT 887'},
+        {lbl:'ROUTE',       val:'LHR → FCO'},
+        {lbl:'AIRCRAFT',    val:'A320'},
+        {lbl:'PASSENGERS',  val:'156'},
+        {lbl:'STATUS',      val:'On ground — taxiway hold, 52 min elapsed', cls:'amber'},
+        {lbl:'CREW REPORT', val:'09:00 GMT — 6h 14m on duty'},
+        {lbl:'FDP CLOCK',   val:'Running from pushback (14:22 GMT)', cls:'amber'},
+        {lbl:'MAX FDP',     val:'~13h (this crew pairing)'},
+        {lbl:'LHR EST OPEN',val:'21:00 GMT (forecast)', cls:'red'}
+      ],
+      situation: 'VT 887 has been holding on the taxiway for 52 minutes. LHR is not expected to reopen until 21:00 GMT. Under EASA FTL, the Flight Duty Period clock runs from first movement — pushback at 14:22 GMT. Open each option to review the operational implications before selecting.',
+      question: 'What is the correct operational response for VT 887?',
+      promptRotate: false,
+      optionKeys: {A:'VT887_HOLD', B:'VT887_GATE', C:'VT887_CANCEL'},
+      options: [
+        {id:'A', label:'A — Continue taxiway hold'},
+        {id:'B', label:'B — Return to gate, seek relief crew'},
+        {id:'C', label:'C — Return to gate, cancel flight'}
+      ],
+      initialGlobeConfig: {
+        arcs: [{from:'LHR', to:'FCO', colorKey:'amber'}],
+        visiblePoints: ['LHR','FCO'],
+        rings: [{code:'LHR', colorKey:'red'}],
+        pov: {lat:44, lng:10, altitude:1.8}
+      },
+      scoring: {
+        A:{points:0, label:'Continue taxiway hold',
+           shortFeedback:'Incorrect — risks an EASA FTL exceedance on an active taxiway.',
+           longFeedback:'Under EASA FTL, the Flight Duty Period clock began at first movement — pushback at 14:22 GMT. Continuing to hold does not pause it. If LHR remains closed until 21:00, the crew approaches their maximum duty limit while still on the taxiway with no flight operated — a potential EASA FTL violation and a genuine safety event. Additionally, keeping 156 passengers on a stationary aircraft for several more hours raises serious welfare and duty-of-care concerns. Taxiway holding is not a cost-free waiting strategy.'},
+        B:{points:2, label:'Return to gate — seek relief crew',
+           shortFeedback:'Correct — stops FDP bleed and preserves the same-day recovery option.',
+           longFeedback:'Returning to gate stops the FDP clock from consuming available duty time with no operational benefit. Releasing the current crew before they approach their limit preserves their rest credit for future operations. A relief crew positioned for an evening departure keeps the same-day FCO option open if LHR reopens as forecast. EU261 meal vouchers at the gate are manageable and expected. This decision protects crew legality, manages passenger welfare in the terminal, and keeps the recovery path intact.'},
+        C:{points:1, label:'Cancel VT 887',
+           shortFeedback:'Safe but overly conservative — forecloses a viable same-day recovery.',
+           longFeedback:'Cancellation eliminates the FDP risk entirely, and that reasoning is correct. However, it also forecloses a viable recovery path without attempting it. With a relief crew available at LHR base and the airport potentially reopening by 21:00, a same-day FCO departure is achievable. Cancelling now triggers full EU261 overnight hotel accommodation for 156 passengers — a significant avoidable cost. The decision is conservative but not the sharpest operational response when recovery options remain open.'}
+      }
+    },
+
+    {
+      flightId: 'VT 291',
+      title: 'VT 291 — DIVERT REQUIRED — NARITA CURFEW',
+      fields: [
+        { lbl: 'FLIGHT',      val: 'VT 291' },
+        { lbl: 'ROUTE',       val: 'LHR → NRT' },
+        { lbl: 'AIRCRAFT',    val: 'B787-9 Dreamliner' },
+        { lbl: 'PASSENGERS',  val: '261  (30J / 42W / 189Y)' },
+        { lbl: 'STATUS',      val: 'Airborne — 1h 40m from NRT' },
+        { lbl: 'DEP DELAY',   val: 'Departed LHR 4h 12m late due to ground stop', cls: 'amber' },
+        { lbl: 'ETA NRT',     val: '23:24 local (JST)', cls: 'amber' },
+        { lbl: 'NRT CURFEW',  val: 'Hard curfew 23:00 JST — arrival no longer permitted', cls: 'red' },
+        { lbl: 'FUEL STATE',  val: 'Sufficient for divert — standard Pacific reserves carried' },
+        { lbl: 'CREW DUTY',   val: 'Augmented crew — within limits' }
+      ],
+      situation: 'VT 291 departed LHR over four hours late due to the ground stop. It is now 1h 40m from Narita, but the revised ETA of 23:24 JST places it past NRT\'s hard noise curfew — the airport will not accept the arrival. A divert to an alternate Japanese airport is required. Rotate the globe to review the Pacific route and the available alternates.',
+      question: 'Select the most appropriate divert airport for VT 291.',
+      promptRotate: true,
+      optionKeys: { A: 'HND', B: 'KIX', C: 'NGO' },
+      options: [
+        { id: 'A', label: 'A — HND (Tokyo Haneda)' },
+        { id: 'B', label: 'B — KIX (Osaka Kansai)' },
+        { id: 'C', label: 'C — NGO (Nagoya Chubu)' }
+      ],
+      initialGlobeConfig: {
+        arcs: [{ from: 'LHR', to: 'NRT', colorKey: 'amber' }],
+        visiblePoints: ['HND', 'KIX', 'NGO'],
+        rings: [
+          { code: 'LHR', colorKey: 'amber' }
+        ],
+        pov: { lat: 25, lng: 140, altitude: 2.2 }
+      },
+      scoring: {
+        A: {
+          points: 2,
+          label: 'Divert to HND',
+          shortFeedback: 'Correct — within the Tokyo metro area, no curfew, and handling presence via codeshare partner.',
+          longFeedback: 'Haneda is the operationally sound choice on every dimension. It sits within the Tokyo metropolitan area, meaning passengers bound for Tokyo destinations face minimal additional hardship after a 12-hour sector. Vantage\'s codeshare partner ANA has a full ground handling presence at HND, removing the risk of an unsupported widebody arrival. Critically, Haneda\'s international terminal operates 24 hours with no curfew restriction — the late arrival time that makes NRT impossible is not a factor at HND. This is the divert that minimises passenger disruption and operational exposure simultaneously.'
+        },
+        B: {
+          points: 1,
+          label: 'Divert to KIX',
+          shortFeedback: 'Viable airport, but 310 miles from Tokyo adds significant hardship for passengers already 12 hours in the air.',
+          longFeedback: 'Osaka Kansai can accept the B787-9 and has no curfew restriction, which makes it operationally feasible. However, KIX is 310 miles from Tokyo — passengers bound for the capital face a 2.5-hour Shinkansen journey or a domestic connection on top of an already-disrupted long-haul sector. Third-party handling is available but not pre-arranged, which introduces uncertainty for a 261-pax widebody arrival. KIX is a reasonable fallback if HND is unavailable, but it is not the first choice when a Tokyo-area airport with partner handling is accessible.'
+        },
+        C: {
+          points: 0,
+          label: 'Divert to NGO',
+          shortFeedback: 'Incorrect — limited overnight ground support, no Vantage presence, and worse passenger onward connectivity than the other options.',
+          longFeedback: 'Nagoya Chubu is the weakest option across all evaluation criteria. There is no Vantage presence and no pre-arranged handling agreement — securing ground support for an unplanned 261-pax widebody arrival overnight at a mid-sized regional airport introduces significant risk. The airport has soft noise restrictions and reduced staffing after 23:00 local, which is precisely when VT 291 would arrive. Onward connectivity to Tokyo is limited at that hour. NGO is a smaller airport that handles international widebody traffic on a planned basis — diverting an unannounced long-haul service there at night is operationally irresponsible when HND and KIX are both available.'
+        }
+      }
+    }
+  ];
+
+  /* =====================================================================
+     2. GLOBE CONFIG — single mutable object; all globe changes go through
+        mutateGlobeConfig() then GlobeManager.apply()
+
+     arcs:          [{from, to, colorKey}]
+     visiblePoints: [code, ...] — empty = show all (intro state)
+     rings:         [{code, colorKey}] — each ring has its own color
+     highlightCode: string|null — adds elevated point + extra ring (blue)
+     pov:           {lat,lng,altitude}|null — if set, globe animates to view
+  ===================================================================== */
+  const globeConfig = {
+    arcs: [],
+    visiblePoints: [],
+    rings: [{code:'LHR', colorKey:'blue'}],
+    highlightCode: null,
+    pov: null
+  };
+
+  function mutateGlobeConfig(patch) {
+    Object.assign(globeConfig, patch);
+  }
+
+  /* =====================================================================
+     3. APPLICATION STATE
+  ===================================================================== */
+  const appState = {
+    screen: 'loading',
+    scenarioIndex: 0,
+    selectedOption: null,   // set when user clicks SELECT in popup
+    confirmed: false,
+    previewingOption: null,
+    decisions:       [null, null, null],
+    scores:          [null, null, null],
+    decisionObjects: [null, null, null]
+  };
+
+  /* =====================================================================
+     4. GLOBE MANAGER
+  ===================================================================== */
+  const GlobeManager = (() => {
+    let globe = null;
+
+    function _distKm(la1,ln1,la2,ln2){
+      const R=6371,dL=(la2-la1)*Math.PI/180,dN=(ln2-ln1)*Math.PI/180;
+      const a=Math.sin(dL/2)**2+Math.cos(la1*Math.PI/180)*Math.cos(la2*Math.PI/180)*Math.sin(dN/2)**2;
+      return R*2*Math.atan2(Math.sqrt(a),Math.sqrt(1-a));
+    }
+    function _rand(mn,mx){return Math.floor(Math.random()*(mx-mn+1))+mn;}
+
+    function _buildArc(from, to, colorKey) {
+      const s=AIRPORTS[from], e=AIRPORTS[to];
+      if(!s||!e) return null;
+      const dist=_distKm(s.lat,s.lng,e.lat,e.lng);
+      const scale=0.55-0.3*Math.min(1,dist/12000);
+      const colorMap={
+        blue:  ['rgba(56,189,248,0.1)', 'rgba(56,189,248,0.55)'],
+        amber: ['rgba(245,158,11,0.85)','rgba(245,158,11,0.3)'],
+        green: ['rgba(34,197,94,0.85)', 'rgba(34,197,94,0.3)'],
+        red:   ['rgba(239,68,68,0.85)', 'rgba(239,68,68,0.3)']
+      };
+      return {
+        startLat:s.lat,startLng:s.lng,endLat:e.lat,endLng:e.lng,
+        color:colorMap[colorKey]||colorMap.amber,
+        __scale:scale,
+        __dur: colorKey==='blue'?_rand(1200,6000):3000
+      };
+    }
+
+    function _buildPoints() {
+      const {visiblePoints, highlightCode} = globeConfig;
+      const showAll = visiblePoints.length === 0;
+      return Object.entries(AIRPORTS)
+        .filter(([code]) => showAll || visiblePoints.includes(code))
+        .map(([code, pos]) => {
+          const isHL = code === highlightCode;
+          return {
+            lat:pos.lat, lng:pos.lng,
+            size:     isHL ? 0.6  : (showAll ? 0.18 : 0.45),
+            color:    isHL ? '#38bdf8' : (showAll ? 'rgba(160,200,255,0.4)' : '#ffffff'),
+            altitude: isHL ? 0.05 : 0.005,
+            label:`${code} — ${pos.name}`,
+            code
+          };
+        });
+    }
+
+    function _buildRings() {
+      const rings = globeConfig.rings
+        .filter(r => AIRPORTS[r.code])
+        .map(r => {
+          const p=AIRPORTS[r.code];
+          return {lat:p.lat, lng:p.lng, colorStops:RING_COLORS[r.colorKey]||RING_COLORS.blue};
+        });
+      // Add highlight ring if highlightCode is set and not already in rings
+      if (globeConfig.highlightCode && AIRPORTS[globeConfig.highlightCode]) {
+        const alreadyPresent = globeConfig.rings.some(r=>r.code===globeConfig.highlightCode);
+        if (!alreadyPresent) {
+          const p=AIRPORTS[globeConfig.highlightCode];
+          rings.push({lat:p.lat, lng:p.lng, colorStops:RING_COLORS.blue});
+        }
+      }
+      return rings;
+    }
+
+    return {
+      init(container) {
+        globe = Globe({animateIn:false,antialias:true,alpha:true})(container)
+          .width(container.offsetWidth).height(container.offsetHeight)
+          .backgroundColor('#080c18')
+          .globeImageUrl('//unpkg.com/three-globe/example/img/earth-blue-marble.jpg')
+          .atmosphereColor('rgba(56,189,248,0.12)').atmosphereAltitude(0.12)
+          .pointColor('color').pointAltitude('altitude').pointRadius('size')
+          .pointLabel('label').pointResolution(8)
+          .arcColor('color').arcStroke(0.5)
+          .arcDashLength(0.55).arcDashGap(0.2)
+          .arcDashAnimateTime(r=>r.__dur||2000)
+          .arcDashInitialGap(0).arcsTransitionDuration(0)
+          .arcAltitudeAutoScale(d=>d.__scale||0.3)
+          // Ring config set ONCE here — data changes via ringsData() only
+          .ringLat(d=>d.lat).ringLng(d=>d.lng)
+          .ringColor(d=>d.colorStops)           // function accessor: per-datum colors
+          .ringMaxRadius(7).ringPropagationSpeed(1.2)
+          .ringRepeatPeriod(1100).ringAltitude(0.005);
+
+        const ctrl=globe.controls();
+        ctrl.autoRotate=false;
+        ctrl.enableDamping=true; ctrl.dampingFactor=0.08;
+        ctrl.enableZoom=true; ctrl.enablePan=false; ctrl.maxPolarAngle=1.55;
+        globe.pointOfView({lat:25,lng:-10,altitude:2.4},0);
+
+        window.addEventListener('resize',()=>
+          globe.width(container.offsetWidth).height(container.offsetHeight));
+        return globe;
+      },
+
+      // Push full globeConfig state to globe.gl
+      apply() {
+        if (!globe) return;
+        // Build arcs
+        const arcsData = globeConfig.arcs.map(a=>_buildArc(a.from,a.to,a.colorKey)).filter(Boolean);
+        // Append network arcs in intro state (no visiblePoints filter)
+        if (globeConfig.visiblePoints.length === 0) {
+          NETWORK_ROUTES.forEach(r=>{
+            const arc=_buildArc(r.from,r.to,'blue');
+            if(arc) arcsData.push(arc);
+          });
+        }
+        globe.arcsData(arcsData);
+        globe.pointsData(_buildPoints());
+        globe.ringsData(_buildRings());
+        if (globeConfig.pov) {
+          globe.pointOfView(globeConfig.pov, 1200);
+          globeConfig.pov = null; // consume — don't re-animate on next apply
+        }
+      },
+
+      flyTo(lat,lng,altitude,duration=1000) {
+        if(globe) globe.pointOfView({lat,lng,altitude},duration);
+      },
+
+      zoom(factor) {
+        if(!globe) return;
+        const pov=globe.pointOfView();
+        globe.pointOfView({...pov,altitude:Math.min(6,Math.max(0.5,pov.altitude*factor))},350);
+      }
+    };
+  })();
+
+  /* =====================================================================
+     5. POPUP MODULE
+  ===================================================================== */
+  const Popup = (() => {
+    const el        = document.getElementById('airport-popup');
+    const titleEl   = document.getElementById('popup-title');
+    const bodyEl    = document.getElementById('popup-body');
+    const selectBtn = document.getElementById('popup-select-btn');
+    let onSelect    = null;
+    let collapsed   = false;
+
+    function hide() {
+      el.classList.add('hidden');
+      onSelect=null;
+    }
+
+    function initDrag() {
+      const handle=document.getElementById('popup-drag-handle');
+      let drag=false,sx,sy,sl,st;
+      handle.addEventListener('mousedown',e=>{
+        drag=true;sx=e.clientX;sy=e.clientY;
+        const r=el.getBoundingClientRect();sl=r.left;st=r.top;
+        el.style.transform='none';el.style.left=sl+'px';el.style.top=st+'px';
+        e.preventDefault();
+      });
+      window.addEventListener('mousemove',e=>{
+        if(!drag)return;
+        el.style.left=(sl+e.clientX-sx)+'px';el.style.top=(st+e.clientY-sy)+'px';
+      });
+      window.addEventListener('mouseup',()=>{drag=false;});
+    }
+
+    return {
+      init() {
+        initDrag();
+        selectBtn.addEventListener('click', () => {
+          if (onSelect) { const cb=onSelect; hide(); cb(); }
+        });
+        document.getElementById('popup-minimize').addEventListener('click', () => {
+          collapsed=!collapsed;
+          bodyEl.classList.toggle('collapsed',collapsed);
+          document.getElementById('popup-minimize').textContent=collapsed?'+':'−';
+        });
+        document.getElementById('popup-close').addEventListener('click', () => {
+          hide();
+          // Closing without selecting: clear globe highlight
+          mutateGlobeConfig({highlightCode:null});
+          GlobeManager.apply();
+          appState.previewingOption=null;
+        });
+      },
+
+      // detailKey: key in OPTION_DETAILS; optionLabel for button text; callback on SELECT
+      show(optionLabel, detailKey, callback) {
+        const d = OPTION_DETAILS[detailKey];
+        if (!d) return;
+        onSelect = callback;
+        titleEl.textContent = d.title;
+        bodyEl.innerHTML = d.rows.map(r=>`
+          <div class="popup-row">
+            <span class="popup-lbl">${r.lbl}:</span>
+            <span class="popup-val">${r.val}</span>
+          </div>`).join('');
+        selectBtn.textContent = `SELECT ${optionLabel} →`;
+        collapsed=false;
+        bodyEl.classList.remove('collapsed');
+        document.getElementById('popup-minimize').textContent='−';
+        el.style.transform='';el.style.left='';el.style.top='';
+        el.classList.remove('hidden');
+      },
+
+      hide
+    };
+  })();
+
+  /* =====================================================================
+     6. PANEL RENDERER
+  ===================================================================== */
+  const dash = {
+    header: document.getElementById('dash-header'),
+    body:   document.getElementById('dash-body'),
+    footer: document.getElementById('dash-footer')
+  };
+
+  function getUTCTime() {
+    const n=new Date();
+    return n.getUTCHours().toString().padStart(2,'0')+':'+n.getUTCMinutes().toString().padStart(2,'0');
+  }
+
+  function renderHeader(title, alertClass, alertText, showProgress) {
+    const progressHTML = showProgress ? `
+      <div class="progress-dots">
+        ${SCENARIOS.map((_,i)=>{
+          let cls='';
+          if(appState.scores[i]!==null) cls='complete';
+          else if(i===appState.scenarioIndex&&appState.screen==='scenario') cls='active';
+          return `<div class="progress-dot ${cls}"></div>`;
+        }).join('')}
+      </div>` : '';
+    dash.header.innerHTML=`
+      <div class="title-row">
+        <div class="dash-title">${title}</div>
+        <div class="dash-time">${getUTCTime()} GMT</div>
+      </div>
+      ${alertClass?`<div class="alert-banner ${alertClass}">${alertText}</div>`:''}
+      ${progressHTML}`;
+  }
+
+  /* ---- Welcome ---- */
+  function renderWelcome() {
+    appState.screen='welcome';
+    mutateGlobeConfig({
+      arcs:[],visiblePoints:[],
+      rings:[{code:'LHR',colorKey:'blue'}],
+      highlightCode:null,
+      pov:{lat:25,lng:-10,altitude:2.4}
+    });
+    GlobeManager.apply();
+    Popup.hide();
+
+    renderHeader('VANTAGE ATLANTIC AIRWAYS — OPS CENTER','ok','🌐 NETWORK STATUS: NOMINAL — ALL ROUTES OPERATIONAL',false);
+    dash.body.innerHTML=`
+      <p class="body-text">Welcome to Vantage Atlantic Operations Control. You are the Duty Analyst on shift at London Heathrow Terminal 3.</p>
+      <p class="body-text">This simulation presents three operational scenarios during an active disruption at LHR — our home hub. The pulsing ring marks Heathrow.</p>
+      <ul class="instruction-list">
+        <li><span class="ic">🌍</span><span><strong>Drag</strong> to rotate · <strong>Scroll</strong> to zoom</span></li>
+        <li><span class="ic">📍</span><span><strong>View LHR</strong> centers the globe on Heathrow</span></li>
+        <li><span class="ic">📡</span><span>Animated arcs show our global network</span></li>
+        <li><span class="ic">🖱</span><span>All decisions are made in this panel</span></li>
+      </ul>`;
+    dash.footer.innerHTML=`
+      <button class="btn btn-ghost" id="btn-lhr">VIEW LHR</button>
+      <button class="btn" id="btn-begin">BEGIN INTRODUCTION →</button>`;
+    // Offset south so LHR sits in the upper-center of the globe, not dead-on
+    document.getElementById('btn-lhr').onclick=()=>GlobeManager.flyTo(44,-0.45,1.6);
+    document.getElementById('btn-begin').onclick=renderBriefing;
+  }
+
+  /* ---- Briefing ---- */
+  function renderBriefing() {
+    appState.screen='briefing';
+    // Ring shifts from blue (nominal) to red (disruption active)
+    mutateGlobeConfig({rings:[{code:'LHR',colorKey:'red'}], pov:null});
+    GlobeManager.apply();
+    Popup.hide();
+
+    renderHeader('VANTAGE ATLANTIC AIRWAYS — OPS CENTER','warn','⚠ GROUND STOP ISSUED — LHR — 15:09 GMT',false);
+    dash.body.innerHTML=`
+      <p class="body-text">London Heathrow has been placed under a ground stop by the CAA following the rapid onset of dense radiation fog. Runway Visual Range has dropped below Category III ILS minima on both 27L and 27R. The restriction is expected to remain in effect until at least <strong>21:00 GMT</strong>.</p>
+      <p class="body-text">All Vantage Atlantic arrivals and departures at LHR are suspended. <strong>Three flights require immediate operational decisions.</strong></p>
+      <p class="body-text">For each scenario, you must open and review each option's detail card before making your selection. Decisions are evaluated against standard airline operations practice.</p>`;
+    dash.footer.innerHTML=`<button class="btn" id="btn-start">BEGIN ASSESSMENT →</button>`;
+    document.getElementById('btn-start').onclick=()=>{
+      appState.scenarioIndex=0;
+      renderScenario();
+    };
+  }
+
+  /* ---- Scenario ---- */
+  function renderScenario() {
+    appState.screen='scenario';
+    appState.selectedOption=null;
+    appState.previewingOption=null;
+    appState.confirmed=false;
+    Popup.hide();
+
+    const sc=SCENARIOS[appState.scenarioIndex];
+
+    // Deep-copy scenario's initial globe config into globeConfig
+    mutateGlobeConfig({
+      arcs:          sc.initialGlobeConfig.arcs.map(a=>({...a})),
+      visiblePoints: [...sc.initialGlobeConfig.visiblePoints],
+      rings:         sc.initialGlobeConfig.rings.map(r=>({...r})),
+      highlightCode: null,
+      pov:           {...sc.initialGlobeConfig.pov}
+    });
+    GlobeManager.apply();
+
+    renderHeader(sc.title,'warn','⚠ LHR CLOSED — GROUND STOP IN EFFECT',true);
+
+    const rotateHint = sc.promptRotate
+      ? `<div class="alert-banner info" style="margin-bottom:12px;">🌍 Rotate the globe to locate ${sc.flightId} and review the full route.</div>`
+      : '';
+
+    const fieldsHTML = sc.fields.map(f=>
+      `<div class="field"><span class="lbl">${f.lbl}</span><span class="val ${f.cls||''}">${f.val}</span></div>`
+    ).join('');
+
+    const optionsHTML = sc.options.map(opt=>`
+      <div class="option-card" data-option="${opt.id}" id="opt-${opt.id}">
+        <div class="option-label">${opt.label}</div>
+        <div class="option-hint" id="hint-${opt.id}">Click to review operational details →</div>
+      </div>`
+    ).join('');
+
+    dash.body.innerHTML=`
+      ${rotateHint}
+      <div class="flight-data-block">${fieldsHTML}</div>
+      <p class="body-text">${sc.situation}</p>
+      <p class="question-text">${sc.question}</p>
+      <div class="options-list">${optionsHTML}</div>
+      <div id="feedback-area"></div>`;
+
+    dash.footer.innerHTML=`
+      <div style="font-size:0.73rem;color:#64748b;font-family:'JetBrains Mono',monospace;text-align:center;margin-bottom:2px;">
+        Open an option card and click SELECT to register your choice
+      </div>
+      <button class="btn" id="btn-confirm" disabled>CONFIRM DECISION →</button>`;
+
+    // Option card click → mandatory popup
+    document.querySelectorAll('.option-card').forEach(card=>{
+      card.addEventListener('click',()=>{
+        if (appState.confirmed) return;
+        const optId    = card.dataset.option;
+        const detailKey = sc.optionKeys[optId];
+
+        appState.previewingOption = optId;
+
+        // Mark as previewed visually (unless already selected)
+        document.querySelectorAll('.option-card').forEach(c=>{
+          if (c.dataset.option !== appState.selectedOption) c.classList.remove('previewed');
+        });
+        card.classList.add('previewed');
+
+        // Highlight on globe if it's a real airport code
+        if (AIRPORTS[detailKey]) {
+          mutateGlobeConfig({highlightCode:detailKey});
+          GlobeManager.apply();
+        }
+
+        // Open popup — SELECT button inside sets the decision
+        Popup.show(optId, detailKey, ()=>{
+          // User clicked SELECT in popup
+          appState.selectedOption   = optId;
+          appState.previewingOption = null;
+
+          // Clear all card states, mark selected
+          document.querySelectorAll('.option-card').forEach(c=>{
+            c.classList.remove('selected','previewed');
+          });
+          document.getElementById(`opt-${optId}`).classList.add('selected');
+
+          // Update hints
+          sc.options.forEach(o=>{
+            const hint=document.getElementById(`hint-${o.id}`);
+            if (!hint) return;
+            hint.textContent = o.id===optId
+              ? '✓ Selected — confirm below or review other options'
+              : 'Click to review operational details →';
+          });
+
+          // Keep globe highlight on selected airport
+          if (AIRPORTS[detailKey]) {
+            mutateGlobeConfig({highlightCode:detailKey});
+          } else {
+            mutateGlobeConfig({highlightCode:null});
+          }
+          GlobeManager.apply();
+
+          document.getElementById('btn-confirm').disabled=false;
+        });
+      });
+    });
+
+    document.getElementById('btn-confirm').addEventListener('click', confirmDecision);
+  }
+
+  /* ---- Confirm ---- */
+  function confirmDecision() {
+    if (!appState.selectedOption||appState.confirmed) return;
+    appState.confirmed=true;
+    Popup.hide();
+
+    const sc      = SCENARIOS[appState.scenarioIndex];
+    const choice  = appState.selectedOption;
+    const scoring = sc.scoring[choice];
+
+    appState.scores[appState.scenarioIndex]          = scoring.points;
+    appState.decisions[appState.scenarioIndex]       = choice;
+    appState.decisionObjects[appState.scenarioIndex] = {
+      flightId:      sc.flightId,
+      decisionMade:  choice,
+      pointsEarned:  scoring.points,
+      decisionLabel: scoring.label,
+      shortFeedback: scoring.shortFeedback,
+      longFeedback:  scoring.longFeedback
+    };
+
+    // Lock cards
+    document.querySelectorAll('.option-card').forEach(c=>{
+      c.classList.add('locked');
+      if (c.dataset.option!==choice) c.style.opacity='0.35';
+    });
+
+    // Feedback block
+    const ptsCls   = `pts${scoring.points}`;
+    const ptsLabel = ['0 / 2 pts','1 / 2 pts','2 / 2 pts'][scoring.points];
+    document.getElementById('feedback-area').innerHTML=`
+      <div class="feedback-block ${ptsCls}">
+        <div class="fb-head">${scoring.label} — ${ptsLabel}</div>
+        <div class="fb-body">${scoring.longFeedback}</div>
+      </div>`;
+
+    // Update arc color to reflect quality; clear highlight
+    const arcColorMap={2:'green',1:'amber',0:'red'};
+    const arcDef=sc.initialGlobeConfig.arcs[0];
+    mutateGlobeConfig({
+      arcs:[{from:arcDef.from, to:arcDef.to, colorKey:arcColorMap[scoring.points]}],
+      highlightCode:null,
+      pov:null
+    });
+    GlobeManager.apply();
+
+    renderHeader(sc.title,'warn','⚠ LHR CLOSED — GROUND STOP IN EFFECT',true);
+
+    const isLast = appState.scenarioIndex===SCENARIOS.length-1;
+    dash.footer.innerHTML = isLast
+      ? `<button class="btn" id="btn-debrief">VIEW DEBRIEF →</button>`
+      : `<button class="btn" id="btn-next">NEXT FLIGHT →</button>`;
+
+    if (isLast) {
+      document.getElementById('btn-debrief').onclick=renderDebrief;
+    } else {
+      document.getElementById('btn-next').onclick=()=>{
+        appState.scenarioIndex++;
+        renderScenario();
+      };
+    }
+  }
+
+  /* ---- Debrief ---- */
+  function renderDebrief() {
+    appState.screen='debrief';
+    Popup.hide();
+
+    const arcColorMap={2:'green',1:'amber',0:'red'};
+    const arcs=SCENARIOS.map((sc,i)=>{
+      const a=sc.initialGlobeConfig.arcs[0];
+      return {from:a.from,to:a.to,colorKey:arcColorMap[appState.scores[i]]||'amber'};
+    });
+    mutateGlobeConfig({
+      arcs,
+      visiblePoints:['LHR','BOS','FCO','NRT'],
+      rings:[{code:'LHR',colorKey:'blue'}],
+      highlightCode:null,
+      pov:{lat:35,lng:-20,altitude:2.5}
+    });
+    GlobeManager.apply();
+
+    const raw  = appState.scores.reduce((a,b)=>a+(b||0),0);
+    const pct  = Math.round((raw/6)*100);
+    const tier = [
+      {min:6,msg:'Outstanding performance. All three decisions reflect strong operational judgment across divert infrastructure, EASA FTL compliance, and transatlantic constraint management. This is the standard expected of an experienced NOC analyst.'},
+      {min:4,msg:'Good performance with few gaps. Review the decision feedback above — the missed point reflects an important operational principle. Overall your decisions would have managed the disruption safely.'},
+      {min:2,msg:'Developing. Some decisions reveal gaps in core operational knowledge — particularly around regulatory constraints and infrastructure suitability. These are critical competency areas for NOC operations.'},
+      {min:0,msg:'Significant gaps identified. Review the full feedback carefully, with particular attention to the fuel plan validity issue in VT 291 and the EASA FTL implications in VT 887.'}
+    ].find(t=>raw>=t.min).msg;
+
+    const ptsCls=p=>p===2?'pts2':p===1?'pts1':'pts0';
+    const rowsHTML=SCENARIOS.map((sc,i)=>{
+      const d=appState.decisionObjects[i];
+      if(!d)return'';
+      return`<div class="debrief-row">
+        <div class="debrief-flight">${sc.flightId}</div>
+        <div class="debrief-decision"><strong>${d.decisionLabel}</strong><br>
+          <span style="font-size:0.77rem;">${d.shortFeedback}</span></div>
+        <div class="debrief-pts ${ptsCls(d.pointsEarned)}">${d.pointsEarned} / 2</div>
+      </div>`;
+    }).join('');
+
+    renderHeader('SESSION DEBRIEF — COMPLETE',null,'',false);
+    dash.body.innerHTML=`
+      <div class="score-total">${pct}% &mdash; ${raw} / 6 pts</div>
+      <p class="score-tier">${tier}</p>
+      ${rowsHTML}`;
+    dash.footer.innerHTML=`<button class="btn" id="btn-complete">COMPLETE MODULE →</button>`;
+    document.getElementById('btn-complete').onclick=transmitToStoryline;
+  }
+
+  /* =====================================================================
+     7. STORYLINE INTEGRATION
+  ===================================================================== */
+  function transmitToStoryline() {
+    const raw=appState.scores.reduce((a,b)=>a+(b||0),0);
+    const payload={
+      totalScore:Math.round((raw/6)*100),
+      rawScore:raw,
+      decisions:appState.decisionObjects
+    };
+    try {
+      const player=window.parent.GetPlayer();
+      if(player){
+        player.SetVar('quizScore',     payload.totalScore);
+        player.SetVar('debriefJSON',   JSON.stringify(payload));
+        player.SetVar('moduleComplete',true);
+        return;
+      }
+    } catch(e){/* not in Storyline */}
+    window.parent.postMessage({type:'moduleComplete',payload},'*');
+  }
+
+  /* =====================================================================
+     8. INIT
+  ===================================================================== */
+  function initZoomControls() {
+    document.getElementById('zoom-in').onclick  = ()=>GlobeManager.zoom(0.75);
+    document.getElementById('zoom-out').onclick = ()=>GlobeManager.zoom(1.33);
+  }
+
+  window.addEventListener('load', ()=>{
+    const container=document.getElementById('globe-container');
+    const overlay  =document.getElementById('loading-overlay');
+    setTimeout(()=>{
+      GlobeManager.init(container);
+      Popup.init();
+      initZoomControls();
+      overlay.style.opacity='0';
+      setTimeout(()=>{
+        overlay.classList.add('hidden');
+        renderWelcome();
+      },800);
+    },1400);
+  });
+
+})();
+</script>
+</body>
+</html>
